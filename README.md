@@ -2,14 +2,18 @@
 
 A Fabric boss mod for **Minecraft Java 1.21.11**.
 
-## First milestone
+## Version 0.2.0
 
-- A persistent 5,000 HP Frieren boss using Minecraft's native player model and a custom 64×64 skin texture.
-- Purple boss health bar.
-- Three server-side combat behaviours: Zoltraak beam, area destructive magic, and defensive magic.
-- Teleport repositioning and three health-based combat phases.
+- Persistent 5,000 HP Frieren boss using Minecraft's native player geometry and a custom 64×64 skin.
+- Purple boss bar and three health-based combat phases.
+- Zoltraak direct beam and a three-lane Zoltraak barrage.
+- Destructive area magic with strong knockback.
+- Binding magic that slows and weakens nearby players.
+- Defensive magic with Resistance, Regeneration and Absorption.
+- Phase III Unsealed Mana shockwave.
+- Mage-range teleport repositioning instead of constantly rushing into melee range.
+- Server-authoritative combat and multiplayer-safe player targeting.
 - Operator commands: `/frieren spawn` and `/frieren despawn`.
-- No terrain damage in this initial milestone: the magic is dangerous to players without permanently wrecking their world.
 
 ## Requirements
 
@@ -24,16 +28,16 @@ Run `gradle build`. The remapped mod JAR is written to `build/libs/`.
 
 ## Spawn
 
-As an operator, run:
-
 ```mcfunction
 /frieren spawn
 ```
 
-To remove Frieren bosses in a 256-block radius around the command source:
+## Despawn
+
+Removes Frieren bosses within a 256-block radius of the command source:
 
 ```mcfunction
 /frieren despawn
 ```
 
-You can also use the vanilla summon command: `/summon frieren:frieren`.
+**World safety:** These attacks damage and knock back entities but do not destroy placed blocks in this milestone.

@@ -17,7 +17,6 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
 import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
-import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.player.Player;
@@ -28,19 +27,20 @@ import net.minecraft.world.phys.Vec3;
 import java.util.List;
 
 /**
- * Server-authoritative first version of Frieren's boss AI.
- * Spell damage, targeting and teleport decisions are performed on the server.
+ * Server-authoritative boss AI. All damage, spell selection and teleportation
+ * happen on the logical server so multiplayer clients cannot duplicate attacks.
  */
 public final class FrierenEntity extends PathfinderMob {
     private static final double TARGET_RANGE = 48.0D;
+
     private final ServerBossEvent bossBar = new ServerBossEvent(
             net.minecraft.network.chat.Component.literal("Frieren — The Ancient Mage"),
             BossEvent.BossBarColor.PURPLE,
             BossEvent.BossBarOverlay.PROGRESS
     );
 
-    private int spellCooldown = 45;
-    private int teleportCooldown = 80;
+    private int spellCooldown = 35;
+    private int teleportCooldown = 60;
 
     public FrierenEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -61,10 +61,11 @@ public final class FrierenEntity extends PathfinderMob {
 
     @Override
     protected void registerGoals() {
+        // Frieren is designed as a ranged mage: she watches, casts and repositions
+        // instead of blindly charging into melee range.
         this.goalSelector.addGoal(0, new FloatGoal(this));
-        this.goalSelector.addGoal(1, new MeleeAttackGoal(this, 1.05D, true));
-        this.goalSelector.addGoal(2, new LookAtPlayerGoal(this, Player.class, 64.0F));
-        this.goalSelector.addGoal(3, new RandomLookAroundGoal(this));
+        this.goalSelector.addGoal(1, new LookAtPlayerGoal(this, Player.class, 64.0F));
+        this.goalSelector.addGoal(2, new RandomLookAroundGoal(this));
         this.targetSelector.addGoal(0, new NearestAttackableTargetGoal<>(this, Player.class, true));
     }
 
@@ -83,18 +84,25 @@ public final class FrierenEntity extends PathfinderMob {
 
         this.getLookControl().setLookAt(target, 35.0F, 35.0F);
         int phase = this.getPhase();
+        double distanceSquared = this.distanceToSqr(target);
 
-        if (this.spellCooldown > 0) this.spellCooldown--;
-        if (this.teleportCooldown > 0) this.teleportCooldown--;
+        if (this.spellCooldown > 0) {
+            this.spellCooldown--;
+        }
+        if (this.teleportCooldown > 0) {
+            this.teleportCooldown--;
+        }
 
-        if (this.teleportCooldown <= 0 && this.distanceToSqr(target) < 100.0D) {
-            this.teleportNearTarget(server, target);
-            this.teleportCooldown = phase == 3 ? 42 : 70;
+        // Preserve a mage's preferred range and escape players who get too close.
+        if (this.teleportCooldown <= 0
+                && (distanceSquared < 144.0D || distanceSquared > 1024.0D)) {
+            this.teleportForMageRange(server, target);
+            this.teleportCooldown = phase == 3 ? 34 : phase == 2 ? 48 : 62;
         }
 
         if (this.spellCooldown <= 0) {
             this.chooseSpell(server, target, phase);
-            this.spellCooldown = phase == 3 ? 24 : phase == 2 ? 32 : 45;
+            this.spellCooldown = phase == 3 ? 21 : phase == 2 ? 29 : 39;
         }
     }
 
@@ -106,74 +114,205 @@ public final class FrierenEntity extends PathfinderMob {
     }
 
     private void chooseSpell(ServerLevel server, LivingEntity target, int phase) {
-        int roll = this.random.nextInt(phase == 1 ? 3 : phase == 2 ? 4 : 5);
-        if (roll == 0) {
-            this.castZoltraak(server, target, phase);
-        } else if (roll == 1 || (phase == 3 && roll == 2)) {
-            this.castDestructiveMagic(server, target, phase);
-        } else {
-            this.castDefensiveMagic(server, phase);
+        int roll = this.random.nextInt(phase == 1 ? 4 : phase == 2 ? 5 : 6);
+
+        switch (roll) {
+            case 0 -> this.castZoltraak(server, target, phase);
+            case 1 -> this.castDestructiveMagic(server, target, phase);
+            case 2 -> this.castDefensiveMagic(server, phase);
+            case 3 -> this.castBindingMagic(server, target, phase);
+            case 4 -> this.castZoltraakBarrage(server, target, phase);
+            default -> this.castUnsealedMana(server, target);
         }
     }
 
-    /** A fast, straight magical beam. The first milestone keeps the beam non-terrain-destructive. */
+    /** Standard Zoltraak: a fast, direct magical beam. */
     private void castZoltraak(ServerLevel server, LivingEntity target, int phase) {
         Vec3 start = this.getEyePosition();
         Vec3 end = target.getEyePosition();
-        Vec3 delta = end.subtract(start);
-        double distance = delta.length();
-        Vec3 direction = delta.normalize();
+        this.drawBeam(server, start, end, 0.0D);
 
-        for (double step = 0.0D; step < distance; step += 0.55D) {
-            Vec3 point = start.add(direction.scale(step));
-            server.sendParticles(ParticleTypes.END_ROD, point.x, point.y, point.z, 2, 0.025D, 0.025D, 0.025D, 0.0D);
-        }
-
-        float damage = phase == 3 ? 42.0F : phase == 2 ? 32.0F : 24.0F;
+        float damage = phase == 3 ? 48.0F : phase == 2 ? 34.0F : 25.0F;
         target.hurtServer(server, server.damageSources().mobAttack(this), damage);
-        server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.HOSTILE, 1.35F, 0.72F);
-        server.sendParticles(ParticleTypes.END_ROD, end.x, end.y, end.z, 8, 0.12D, 0.12D, 0.12D, 0.03D);
+        server.sendParticles(ParticleTypes.END_ROD, end.x, end.y, end.z, 12,
+                0.16D, 0.16D, 0.16D, 0.035D);
+        server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
+                SoundSource.HOSTILE, 1.4F, 0.72F);
     }
 
-    /** An area burst around the target; it damages players but does not break blocks. */
+    /** Three closely spaced beams; visual lanes converge on the target. */
+    private void castZoltraakBarrage(ServerLevel server, LivingEntity target, int phase) {
+        Vec3 start = this.getEyePosition();
+        Vec3 targetPoint = target.getEyePosition();
+        Vec3 horizontal = new Vec3(targetPoint.x - start.x, 0.0D, targetPoint.z - start.z).normalize();
+        Vec3 perpendicular = new Vec3(-horizontal.z, 0.0D, horizontal.x);
+
+        for (int lane = -1; lane <= 1; lane++) {
+            Vec3 end = targetPoint.add(perpendicular.scale(lane * 0.85D));
+            this.drawBeam(server, start, end, lane * 0.08D);
+        }
+
+        float damage = phase == 3 ? 58.0F : 38.0F;
+        target.hurtServer(server, server.damageSources().mobAttack(this), damage);
+        server.sendParticles(ParticleTypes.WITCH, target.getX(), target.getY() + 1.0D,
+                target.getZ(), 28, 0.35D, 0.45D, 0.35D, 0.08D);
+        server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
+                SoundSource.HOSTILE, 1.6F, 0.95F);
+    }
+
+    private void drawBeam(ServerLevel server, Vec3 start, Vec3 end, double spread) {
+        Vec3 delta = end.subtract(start);
+        double distance = delta.length();
+        if (distance < 0.001D) {
+            return;
+        }
+
+        Vec3 direction = delta.normalize();
+        for (double step = 0.0D; step < distance; step += 0.42D) {
+            Vec3 point = start.add(direction.scale(step));
+            server.sendParticles(ParticleTypes.END_ROD,
+                    point.x + spread, point.y, point.z - spread,
+                    2, 0.025D, 0.025D, 0.025D, 0.0D);
+        }
+    }
+
+    /** Explosive magic centered on the target. It does not modify terrain. */
     private void castDestructiveMagic(ServerLevel server, LivingEntity target, int phase) {
-        double radius = phase == 3 ? 5.5D : 4.0D;
-        float damage = phase == 3 ? 36.0F : phase == 2 ? 28.0F : 20.0F;
-        AABB area = target.getBoundingBox().inflate(radius);
+        double radius = phase == 3 ? 7.0D : phase == 2 ? 5.0D : 4.0D;
+        float damage = phase == 3 ? 44.0F : phase == 2 ? 30.0F : 21.0F;
+        this.drawMagicCircle(server, target.position(), radius, 48);
 
-        server.sendParticles(ParticleTypes.EXPLOSION_EMITTER, target.getX(), target.getY() + 0.3D, target.getZ(), 1, 0.0D, 0.0D, 0.0D, 0.0D);
-        server.sendParticles(ParticleTypes.WITCH, target.getX(), target.getY() + 0.5D, target.getZ(), 48, radius * 0.45D, 0.6D, radius * 0.45D, 0.08D);
+        server.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
+                target.getX(), target.getY() + 0.3D, target.getZ(),
+                1, 0.0D, 0.0D, 0.0D, 0.0D);
+        server.sendParticles(ParticleTypes.WITCH,
+                target.getX(), target.getY() + 0.5D, target.getZ(),
+                72, radius * 0.45D, 0.7D, radius * 0.45D, 0.10D);
 
-        List<Player> victims = server.getEntitiesOfClass(Player.class, area,
+        List<Player> victims = server.getEntitiesOfClass(Player.class,
+                target.getBoundingBox().inflate(radius),
                 player -> player.isAlive() && !player.isCreative() && !player.isSpectator());
+
         for (Player victim : victims) {
             victim.hurtServer(server, server.damageSources().mobAttack(this), damage);
             double dx = victim.getX() - target.getX();
             double dz = victim.getZ() - target.getZ();
-            victim.knockback(1.15D, -dx, -dz);
+            victim.knockback(1.35D, -dx, -dz);
         }
 
-        server.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(), SoundSource.HOSTILE, 1.5F, 0.78F);
+        server.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(),
+                SoundSource.HOSTILE, 1.55F, 0.78F);
     }
 
+    /** A binding spell that briefly slows and weakens nearby players. */
+    private void castBindingMagic(ServerLevel server, LivingEntity target, int phase) {
+        double radius = phase == 3 ? 8.0D : 6.0D;
+        this.drawMagicCircle(server, target.position(), radius, 56);
+        server.sendParticles(ParticleTypes.ENCHANT,
+                target.getX(), target.getY() + 1.0D, target.getZ(),
+                64, radius * 0.45D, 0.8D, radius * 0.45D, 0.35D);
+
+        List<Player> victims = server.getEntitiesOfClass(Player.class,
+                target.getBoundingBox().inflate(radius),
+                player -> player.isAlive() && !player.isCreative() && !player.isSpectator());
+
+        for (Player victim : victims) {
+            victim.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 70, 1, false, true));
+            victim.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 70, 0, false, true));
+            victim.hurtServer(server, server.damageSources().mobAttack(this),
+                    phase == 3 ? 16.0F : 10.0F);
+        }
+
+        server.playSound(null, target.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
+                SoundSource.HOSTILE, 1.25F, 0.55F);
+    }
+
+    /** A stronger barrier that lets Frieren recover during longer fights. */
     private void castDefensiveMagic(ServerLevel server, int phase) {
-        int duration = phase == 3 ? 100 : 75;
-        this.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, duration, 1, false, true));
-        this.addEffect(new MobEffectInstance(MobEffects.REGENERATION, duration, phase == 3 ? 2 : 1, false, true));
-        server.sendParticles(ParticleTypes.ENCHANT, this.getX(), this.getY() + 1.0D, this.getZ(), 42, 0.8D, 1.0D, 0.8D, 0.6D);
-        server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.HOSTILE, 1.2F, 0.65F);
+        int duration = phase == 3 ? 110 : phase == 2 ? 90 : 70;
+        this.addEffect(new MobEffectInstance(MobEffects.RESISTANCE, duration,
+                phase == 3 ? 2 : 1, false, true));
+        this.addEffect(new MobEffectInstance(MobEffects.REGENERATION, duration,
+                phase == 3 ? 2 : 1, false, true));
+        this.addEffect(new MobEffectInstance(MobEffects.ABSORPTION, duration,
+                phase == 3 ? 3 : 1, false, true));
+
+        server.sendParticles(ParticleTypes.ENCHANT,
+                this.getX(), this.getY() + 1.0D, this.getZ(),
+                58, 1.0D, 1.1D, 1.0D, 0.75D);
+        server.sendParticles(ParticleTypes.END_ROD,
+                this.getX(), this.getY() + 1.0D, this.getZ(),
+                24, 0.55D, 0.8D, 0.55D, 0.05D);
+        server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
+                SoundSource.HOSTILE, 1.25F, 0.65F);
     }
 
-    private void teleportNearTarget(ServerLevel server, LivingEntity target) {
-        double dx = this.getX() - target.getX();
-        double dz = this.getZ() - target.getZ();
-        double length = Math.max(0.001D, Math.sqrt(dx * dx + dz * dz));
-        double x = target.getX() + (dx / length) * 3.0D;
-        double z = target.getZ() + (dz / length) * 3.0D;
+    /**
+     * Phase III ultimate: Frieren releases a wide mana shockwave.
+     * The attack is deliberately destructive to players, not to placed blocks.
+     */
+    private void castUnsealedMana(ServerLevel server, LivingEntity target) {
+        Vec3 center = target.position();
+        for (int ring = 1; ring <= 4; ring++) {
+            this.drawMagicCircle(server, center, ring * 2.1D, 64);
+        }
 
-        if (this.randomTeleport(x, target.getY(), z, false)) {
-            server.sendParticles(ParticleTypes.PORTAL, this.getX(), this.getY() + 1.0D, this.getZ(), 28, 0.4D, 0.8D, 0.4D, 0.1D);
-            server.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_TELEPORT, SoundSource.HOSTILE, 1.0F, 0.8F);
+        server.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
+                center.x, center.y + 0.5D, center.z,
+                2, 0.0D, 0.0D, 0.0D, 0.0D);
+        server.sendParticles(ParticleTypes.WITCH,
+                center.x, center.y + 1.0D, center.z,
+                140, 4.4D, 1.0D, 4.4D, 0.14D);
+        server.sendParticles(ParticleTypes.END_ROD,
+                this.getX(), this.getY() + 1.0D, this.getZ(),
+                90, 1.5D, 1.6D, 1.5D, 0.12D);
+
+        List<Player> victims = server.getEntitiesOfClass(Player.class,
+                new AABB(center.x - 9.0D, center.y - 5.0D, center.z - 9.0D,
+                        center.x + 9.0D, center.y + 5.0D, center.z + 9.0D),
+                player -> player.isAlive() && !player.isCreative() && !player.isSpectator());
+
+        for (Player victim : victims) {
+            victim.hurtServer(server, server.damageSources().mobAttack(this), 52.0F);
+            victim.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 50, 1, false, true));
+            double dx = victim.getX() - center.x;
+            double dz = victim.getZ() - center.z;
+            victim.knockback(2.0D, -dx, -dz);
+        }
+
+        server.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(),
+                SoundSource.HOSTILE, 2.0F, 0.55F);
+        server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
+                SoundSource.HOSTILE, 1.8F, 0.45F);
+    }
+
+    private void drawMagicCircle(ServerLevel server, Vec3 center, double radius, int points) {
+        for (int i = 0; i < points; i++) {
+            double angle = (Math.PI * 2.0D * i) / points;
+            double x = center.x + Math.cos(angle) * radius;
+            double z = center.z + Math.sin(angle) * radius;
+            server.sendParticles(ParticleTypes.END_ROD, x, center.y + 0.12D, z,
+                    1, 0.025D, 0.025D, 0.025D, 0.0D);
+        }
+    }
+
+    /** Teleports to a clear position roughly 14 blocks from the target. */
+    private void teleportForMageRange(ServerLevel server, LivingEntity target) {
+        double angle = this.random.nextDouble() * (Math.PI * 2.0D);
+        double radius = 12.0D + this.random.nextDouble() * 4.0D;
+        double x = target.getX() + Math.cos(angle) * radius;
+        double z = target.getZ() + Math.sin(angle) * radius;
+        double y = target.getY();
+
+        if (this.randomTeleport(x, y, z, false)) {
+            server.sendParticles(ParticleTypes.PORTAL,
+                    this.getX(), this.getY() + 1.0D, this.getZ(),
+                    36, 0.45D, 0.9D, 0.45D, 0.12D);
+            server.sendParticles(ParticleTypes.PORTAL,
+                    x, y + 1.0D, z,
+                    24, 0.35D, 0.8D, 0.35D, 0.10D);
+            server.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_TELEPORT,
+                    SoundSource.HOSTILE, 1.0F, 0.8F);
         }
     }
 
