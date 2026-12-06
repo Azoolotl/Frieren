@@ -22,14 +22,16 @@ public final class FrierenCommands {
 
     private static void registerCommands(CommandDispatcher<CommandSourceStack> dispatcher) {
         dispatcher.register(Commands.literal("frieren")
-                .requires(source -> source.hasPermission(2))
+                .requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                 .then(Commands.literal("spawn").executes(context -> {
                     CommandSourceStack source = context.getSource();
                     ServerLevel level = source.getLevel();
                     Vec3 position = source.getPosition();
                     FrierenEntity boss = ModEntities.FRIEREN.create(level, EntitySpawnReason.COMMAND);
                     if (boss == null) return 0;
-                    boss.moveTo(position.x + 2.5D, position.y, position.z + 2.5D, source.getRotation().y, 0.0F);
+                    boss.setPos(position.x + 2.5D, position.y, position.z + 2.5D);
+                    boss.setYRot(source.getRotation().y);
+                    boss.setXRot(0.0F);
                     boolean spawned = level.addFreshEntity(boss);
                     if (spawned) {
                         source.sendSuccess(() -> Component.literal("Frieren has descended upon the battlefield."), true);
