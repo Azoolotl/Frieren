@@ -132,7 +132,7 @@ public final class FrierenEntity extends PathfinderMob {
         float damage = phase == 3 ? 42.0F : phase == 2 ? 32.0F : 24.0F;
         target.hurtServer(server, server.damageSources().mobAttack(this), damage);
         server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL, SoundSource.HOSTILE, 1.35F, 0.72F);
-        server.sendParticles(ParticleTypes.FLASH, end.x, end.y, end.z, 1, 0.0D, 0.0D, 0.0D, 0.0D);
+        server.sendParticles(ParticleTypes.END_ROD, end.x, end.y, end.z, 8, 0.12D, 0.12D, 0.12D, 0.03D);
     }
 
     /** An area burst around the target; it damages players but does not break blocks. */
