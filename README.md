@@ -2,7 +2,7 @@
 
 A Fabric boss mod for **Minecraft Java 1.21.11**.
 
-## Version 0.2.0
+## Version 0.2.1
 
 - Persistent 5,000 HP Frieren boss using Minecraft's native player geometry and a custom 64×64 skin.
 - Purple boss bar and three health-based combat phases.
