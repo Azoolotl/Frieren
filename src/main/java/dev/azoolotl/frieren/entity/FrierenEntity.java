@@ -18,7 +18,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
-import net.minecraft.world.entity.animal.IronGolem;
+import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -450,9 +450,9 @@ public final class FrierenEntity extends PathfinderMob {
                 LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(server, EntitySpawnReason.TRIGGERED);
                 if (bolt != null) {
                     bolt.setPos(victim.getX(), victim.getY(), victim.getZ());
-                    bolt.setDamage(8.0F);
-                    bolt.setVisualOnly(false);
+                    bolt.setVisualOnly(true);
                     server.addFreshEntity(bolt);
+                    victim.hurtServer(server, server.damageSources().mobAttack(this), 12.0F);
                     server.sendParticles(ParticleTypes.ELECTRIC_SPARK,
                             victim.getX(), victim.getY() + 1.0D, victim.getZ(), 32,
                             0.45D, 0.9D, 0.45D, 0.18D);
