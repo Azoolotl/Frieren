@@ -471,7 +471,7 @@ public final class FrierenEntity extends PathfinderMob {
         }
     }
 
-    private void crashBlast(ServerLevel server)    private void crashBlast(ServerLevel server) {
+    private void crashBlast(ServerLevel server) {
         double radius = this.getPhase() == 3 ? 10.0D : 7.0D;
         this.drawMagicCircle(server, this.position(), radius, 72);
         server.sendParticles(ParticleTypes.EXPLOSION_EMITTER, this.getX(), this.getY(), this.getZ(),
