@@ -22,7 +22,15 @@ jobs:
         with:
           gradle-version: '9.2.1'
       - name: Prepare staff model asset
-        run: python3 -c "import gzip,pathlib; p=pathlib.Path('src/main/resources/assets/frieren/models/item/red_crescent_staff.json.gz'); p.with_suffix('').write_bytes(gzip.decompress(p.read_bytes()))"
+        run: |
+          python3 - <<'PY'
+          import gzip, json, pathlib
+          source = pathlib.Path('src/main/resources/assets/frieren/models/item/red_crescent_staff.json.gz')
+          model_path = source.with_suffix('')
+          model = json.loads(gzip.decompress(source.read_bytes()))
+          model.setdefault('textures', {})['layer0'] = model['textures']['staff']
+          model_path.write_text(json.dumps(model, separators=(',', ':')))
+          PY
       - name: Build remapped mod JAR
         run: gradle build --no-daemon
       - name: Upload mod JAR
