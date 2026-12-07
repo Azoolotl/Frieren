@@ -40,7 +40,11 @@ public final class FrierenEntity extends PathfinderMob {
     );
 
     private int spellCooldown = 35;
-    private int teleportCooldown = 60;
+    private int flightCooldown = 300;
+    private int flightTicks = 0;
+    private boolean diving = false;
+    private int diveTicks = 0;
+    private int blackHoleCooldown = 0;
 
     public FrierenEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
@@ -89,20 +93,12 @@ public final class FrierenEntity extends PathfinderMob {
         if (this.spellCooldown > 0) {
             this.spellCooldown--;
         }
-        if (this.teleportCooldown > 0) {
-            this.teleportCooldown--;
-        }
-
-        // Preserve a mage's preferred range and escape players who get too close.
-        if (this.teleportCooldown <= 0
-                && (distanceSquared < 144.0D || distanceSquared > 1024.0D)) {
-            this.teleportForMageRange(server, target);
-            this.teleportCooldown = phase == 3 ? 34 : phase == 2 ? 48 : 62;
-        }
-
-        if (this.spellCooldown <= 0) {
+        if (this.flightCooldown > 0) this.flightCooldown--;
+        if (this.blackHoleCooldown > 0) this.blackHoleCooldown--;
+        this.tickFlight(server);
+        if (this.spellCooldown <= 0 && this.flightTicks == 0 && !this.diving) {
             this.chooseSpell(server, target, phase);
-            this.spellCooldown = phase == 3 ? 21 : phase == 2 ? 29 : 39;
+            this.spellCooldown = phase == 3 ? 42 : phase == 2 ? 48 : 55;
         }
     }
 
@@ -114,6 +110,11 @@ public final class FrierenEntity extends PathfinderMob {
     }
 
     private void chooseSpell(ServerLevel server, LivingEntity target, int phase) {
+        if (phase == 3 && this.blackHoleCooldown <= 0 && this.random.nextInt(3) == 0) {
+            this.castBlackHole(server, target);
+            this.blackHoleCooldown = 260;
+            return;
+        }
         int roll = this.random.nextInt(phase == 1 ? 4 : phase == 2 ? 5 : 6);
 
         switch (roll) {
@@ -132,7 +133,7 @@ public final class FrierenEntity extends PathfinderMob {
         Vec3 end = target.getEyePosition();
         this.drawBeam(server, start, end, 0.0D);
 
-        float damage = phase == 3 ? 48.0F : phase == 2 ? 34.0F : 25.0F;
+        float damage = phase == 3 ? 30.0F : phase == 2 ? 24.0F : 18.0F;
         target.hurtServer(server, server.damageSources().mobAttack(this), damage);
         server.sendParticles(ParticleTypes.END_ROD, end.x, end.y, end.z, 12,
                 0.16D, 0.16D, 0.16D, 0.035D);
@@ -152,7 +153,7 @@ public final class FrierenEntity extends PathfinderMob {
             this.drawBeam(server, start, end, lane * 0.08D);
         }
 
-        float damage = phase == 3 ? 58.0F : 38.0F;
+        float damage = phase == 3 ? 38.0F : 27.0F;
         target.hurtServer(server, server.damageSources().mobAttack(this), damage);
         server.sendParticles(ParticleTypes.WITCH, target.getX(), target.getY() + 1.0D,
                 target.getZ(), 28, 0.35D, 0.45D, 0.35D, 0.08D);
@@ -296,24 +297,76 @@ public final class FrierenEntity extends PathfinderMob {
         }
     }
 
-    /** Teleports to a clear position roughly 14 blocks from the target. */
-    private void teleportForMageRange(ServerLevel server, LivingEntity target) {
-        double angle = this.random.nextDouble() * (Math.PI * 2.0D);
-        double radius = 12.0D + this.random.nextDouble() * 4.0D;
-        double x = target.getX() + Math.cos(angle) * radius;
-        double z = target.getZ() + Math.sin(angle) * radius;
-        double y = target.getY();
-
-        if (this.randomTeleport(x, y, z, false)) {
-            server.sendParticles(ParticleTypes.PORTAL,
-                    this.getX(), this.getY() + 1.0D, this.getZ(),
-                    36, 0.45D, 0.9D, 0.45D, 0.12D);
-            server.sendParticles(ParticleTypes.PORTAL,
-                    x, y + 1.0D, z,
-                    24, 0.35D, 0.8D, 0.35D, 0.10D);
-            server.playSound(null, this.blockPosition(), SoundEvents.ENDERMAN_TELEPORT,
-                    SoundSource.HOSTILE, 1.0F, 0.8F);
+    /** Five-second levitation followed by a plunging magical impact. */
+    private void tickFlight(ServerLevel server) {
+        if (this.flightTicks == 0 && !this.diving && this.flightCooldown <= 0) {
+            this.flightTicks = 100;
+            this.flightCooldown = 300;
+            this.setNoGravity(true);
+            server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
+                    SoundSource.HOSTILE, 1.5F, 0.5F);
         }
+        if (this.flightTicks > 0) {
+            this.flightTicks--;
+            this.setNoGravity(true);
+            this.setDeltaMovement(this.getDeltaMovement().multiply(0.65D, 0.0D, 0.65D).add(0.0D, 0.12D, 0.0D));
+            server.sendParticles(ParticleTypes.END_ROD, this.getX(), this.getY() + 0.8D, this.getZ(),
+                    6, 0.35D, 0.45D, 0.35D, 0.04D);
+            if (this.flightTicks == 0) {
+                this.diving = true;
+                this.diveTicks = 50;
+            }
+            return;
+        }
+        if (this.diving) {
+            this.diveTicks--;
+            this.setNoGravity(true);
+            this.setDeltaMovement(0.0D, -1.35D, 0.0D);
+            server.sendParticles(ParticleTypes.FLAME, this.getX(), this.getY(), this.getZ(),
+                    12, 0.35D, 0.25D, 0.35D, 0.02D);
+            if (this.onGround() || this.diveTicks <= 0) {
+                this.diving = false;
+                this.setNoGravity(false);
+                this.setDeltaMovement(Vec3.ZERO);
+                this.crashBlast(server);
+            }
+        }
+    }
+
+    private void crashBlast(ServerLevel server) {
+        double radius = this.getPhase() == 3 ? 10.0D : 7.0D;
+        this.drawMagicCircle(server, this.position(), radius, 72);
+        server.sendParticles(ParticleTypes.EXPLOSION_EMITTER, this.getX(), this.getY(), this.getZ(),
+                2, 0.0D, 0.0D, 0.0D, 0.0D);
+        server.sendParticles(ParticleTypes.WITCH, this.getX(), this.getY() + 0.5D, this.getZ(),
+                160, radius * 0.45D, 0.8D, radius * 0.45D, 0.12D);
+        for (Player player : server.getEntitiesOfClass(Player.class, this.getBoundingBox().inflate(radius),
+                p -> p.isAlive() && !p.isCreative() && !p.isSpectator())) {
+            player.hurtServer(server, server.damageSources().mobAttack(this),
+                    this.getPhase() == 3 ? 45.0F : 32.0F);
+            player.knockback(1.8D, this.getX() - player.getX(), this.getZ() - player.getZ());
+        }
+        server.playSound(null, this.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(),
+                SoundSource.HOSTILE, 2.0F, 0.65F);
+    }
+
+    /** Phase III singularity: pulls nearby players toward a dark magical core. */
+    private void castBlackHole(ServerLevel server, LivingEntity target) {
+        Vec3 center = target.position().add(0.0D, 1.0D, 0.0D);
+        server.sendParticles(ParticleTypes.PORTAL, center.x, center.y, center.z,
+                180, 0.25D, 0.25D, 0.25D, 0.8D);
+        server.sendParticles(ParticleTypes.WITCH, center.x, center.y, center.z,
+                120, 2.0D, 2.0D, 2.0D, 0.04D);
+        for (Player player : server.getEntitiesOfClass(Player.class,
+                new AABB(center.x - 12, center.y - 8, center.z - 12,
+                        center.x + 12, center.y + 8, center.z + 12),
+                p -> p.isAlive() && !p.isCreative() && !p.isSpectator())) {
+            Vec3 pull = center.subtract(player.position()).normalize().scale(1.15D);
+            player.setDeltaMovement(player.getDeltaMovement().add(pull));
+            player.hurtServer(server, server.damageSources().mobAttack(this), 18.0F);
+        }
+        server.playSound(null, target.blockPosition(), SoundEvents.WITHER_SPAWN,
+                SoundSource.HOSTILE, 1.7F, 0.7F);
     }
 
     @Override
