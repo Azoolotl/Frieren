@@ -5,6 +5,7 @@ import dev.azoolotl.frieren.entity.FrierenEntity;
 import net.minecraft.client.model.player.PlayerModel;
 import net.minecraft.client.model.geom.ModelLayers;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
+import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.resources.Identifier;
@@ -15,6 +16,7 @@ public final class FrierenRenderer extends HumanoidMobRenderer<FrierenEntity, Av
 
     public FrierenRenderer(EntityRendererProvider.Context context) {
         super(context, new PlayerModel(context.bakeLayer(ModelLayers.PLAYER), false), 0.38F);
+        this.addLayer(new ItemInHandLayer<>(this));
     }
 
     @Override

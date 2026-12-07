@@ -21,6 +21,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.2.1'
+      - name: Prepare staff model asset
+        run: python3 -c "import gzip,pathlib; p=pathlib.Path('src/main/resources/assets/frieren/models/item/red_crescent_staff.json.gz'); p.with_suffix('').write_bytes(gzip.decompress(p.read_bytes()))"
       - name: Build remapped mod JAR
         run: gradle build --no-daemon
       - name: Upload mod JAR

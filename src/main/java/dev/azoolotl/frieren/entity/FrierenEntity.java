@@ -1,6 +1,8 @@
 package dev.azoolotl.frieren.entity;
 
+import dev.azoolotl.frieren.item.ModItems;
 import net.minecraft.core.particles.ParticleTypes;
+import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerBossEvent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -10,9 +12,13 @@ import net.minecraft.util.Mth;
 import net.minecraft.world.BossEvent;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
+import net.minecraft.world.entity.animal.IronGolem;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.goal.FloatGoal;
@@ -20,10 +26,12 @@ import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -45,11 +53,16 @@ public final class FrierenEntity extends PathfinderMob {
     private boolean diving = false;
     private int diveTicks = 0;
     private int blackHoleCooldown = 0;
+    private int golemCooldown = 0;
+    private int arcaneGolemTicks = 0;
+    private int golemLightningCooldown = 0;
+    private IronGolem arcaneGolem;
 
     public FrierenEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
         super(entityType, level);
         this.xpReward = 250;
         this.setPersistenceRequired();
+        this.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(ModItems.RED_CRESCENT_STAFF));
     }
 
     public static AttributeSupplier.Builder createAttributes() {
@@ -95,6 +108,8 @@ public final class FrierenEntity extends PathfinderMob {
         }
         if (this.flightCooldown > 0) this.flightCooldown--;
         if (this.blackHoleCooldown > 0) this.blackHoleCooldown--;
+        if (this.golemCooldown > 0) this.golemCooldown--;
+        this.tickArcaneGolem(server);
         this.tickFlight(server);
         if (this.spellCooldown <= 0 && this.flightTicks == 0 && !this.diving) {
             this.chooseSpell(server, target, phase);
@@ -115,7 +130,7 @@ public final class FrierenEntity extends PathfinderMob {
             this.blackHoleCooldown = 260;
             return;
         }
-        int roll = this.random.nextInt(phase == 1 ? 4 : phase == 2 ? 5 : 6);
+        int roll = this.random.nextInt(phase == 3 ? 7 : 6);
 
         switch (roll) {
             case 0 -> this.castZoltraak(server, target, phase);
@@ -123,6 +138,10 @@ public final class FrierenEntity extends PathfinderMob {
             case 2 -> this.castDefensiveMagic(server, phase);
             case 3 -> this.castBindingMagic(server, target, phase);
             case 4 -> this.castZoltraakBarrage(server, target, phase);
+            case 5 -> {
+                if (this.golemCooldown <= 0) this.castArcaneGolem(server, target);
+                else this.castDestructiveMagic(server, target, phase);
+            }
             default -> this.castUnsealedMana(server, target);
         }
     }
@@ -299,7 +318,7 @@ public final class FrierenEntity extends PathfinderMob {
 
     /** Five-second levitation followed by a plunging magical impact. */
     private void tickFlight(ServerLevel server) {
-        if (this.flightTicks == 0 && !this.diving && this.flightCooldown <= 0) {
+        if (this.flightTicks == 0 && !this.diving && this.flightCooldown <= 0 && this.arcaneGolemTicks <= 0) {
             this.flightTicks = 100;
             this.flightCooldown = 300;
             this.setNoGravity(true);
@@ -350,6 +369,105 @@ public final class FrierenEntity extends PathfinderMob {
                 SoundSource.HOSTILE, 2.0F, 0.65F);
     }
 
+
+    /** Summons a towering arcane iron golem and rides it while it calls down lightning. */
+    private void castArcaneGolem(ServerLevel server, LivingEntity target) {
+        if (this.golemCooldown > 0) {
+            return;
+        }
+
+        IronGolem golem = EntityType.IRON_GOLEM.create(server, EntitySpawnReason.TRIGGERED);
+        if (golem == null) {
+            return;
+        }
+
+        golem.setPos(this.getX(), this.getY(), this.getZ());
+        golem.setCustomName(Component.literal("Arcane Golem"));
+        golem.setCustomNameVisible(false);
+        golem.setPersistenceRequired();
+        golem.getAttribute(Attributes.SCALE).setBaseValue(1.65D);
+        golem.getAttribute(Attributes.MAX_HEALTH).setBaseValue(260.0D);
+        golem.getAttribute(Attributes.ATTACK_DAMAGE).setBaseValue(30.0D);
+        golem.setHealth(golem.getMaxHealth());
+        golem.setTarget(target);
+
+        if (!server.addFreshEntity(golem)) {
+            return;
+        }
+
+        this.arcaneGolem = golem;
+        this.arcaneGolemTicks = 360;
+        this.golemLightningCooldown = 30;
+        this.golemCooldown = 600;
+        this.startRiding(golem, true);
+
+        this.drawMagicCircle(server, this.position(), 4.0D, 56);
+        server.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
+                this.getX(), this.getY() + 0.5D, this.getZ(), 1,
+                0.0D, 0.0D, 0.0D, 0.0D);
+        server.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+                golem.getX(), golem.getY() + 2.0D, golem.getZ(), 70,
+                1.0D, 1.5D, 1.0D, 0.18D);
+        server.playSound(null, golem.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
+                SoundSource.HOSTILE, 1.8F, 0.45F);
+    }
+
+    private void tickArcaneGolem(ServerLevel server) {
+        if (this.arcaneGolem == null) {
+            return;
+        }
+
+        if (!this.arcaneGolem.isAlive() || this.arcaneGolemTicks <= 0) {
+            if (this.getVehicle() == this.arcaneGolem) {
+                this.stopRiding();
+            }
+            this.arcaneGolem.discard();
+            this.arcaneGolem = null;
+            this.arcaneGolemTicks = 0;
+            return;
+        }
+
+        this.arcaneGolemTicks--;
+        if (this.arcaneGolem.getTarget() == null || !this.arcaneGolem.getTarget().isAlive()) {
+            LivingEntity target = this.getTarget();
+            if (target != null && target.isAlive()) {
+                this.arcaneGolem.setTarget(target);
+            }
+        }
+
+        if (this.golemLightningCooldown > 0) {
+            this.golemLightningCooldown--;
+        }
+        if (this.golemLightningCooldown <= 0) {
+            Player victim = server.getEntitiesOfClass(Player.class,
+                            this.arcaneGolem.getBoundingBox().inflate(32.0D),
+                            player -> player.isAlive() && !player.isCreative() && !player.isSpectator())
+                    .stream()
+                    .min(Comparator.comparingDouble(this.arcaneGolem::distanceToSqr))
+                    .orElse(null);
+
+            if (victim != null) {
+                LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(server, EntitySpawnReason.TRIGGERED);
+                if (bolt != null) {
+                    bolt.setPos(victim.getX(), victim.getY(), victim.getZ());
+                    bolt.setDamage(8.0F);
+                    bolt.setVisualOnly(false);
+                    server.addFreshEntity(bolt);
+                    server.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+                            victim.getX(), victim.getY() + 1.0D, victim.getZ(), 32,
+                            0.45D, 0.9D, 0.45D, 0.18D);
+                }
+            }
+            this.golemLightningCooldown = 55;
+        }
+
+        if (this.arcaneGolemTicks % 12 == 0) {
+            server.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+                    this.arcaneGolem.getX(), this.arcaneGolem.getY() + 2.0D, this.arcaneGolem.getZ(),
+                    10, 0.8D, 1.2D, 0.8D, 0.06D);
+        }
+    }
+
     /** Phase III singularity: pulls nearby players toward a dark magical core. */
     private void castBlackHole(ServerLevel server, LivingEntity target) {
         Vec3 center = target.position().add(0.0D, 1.0D, 0.0D);
@@ -390,5 +508,10 @@ public final class FrierenEntity extends PathfinderMob {
     public void remove(RemovalReason reason) {
         super.remove(reason);
         this.bossBar.removeAllPlayers();
+        if (this.arcaneGolem != null) {
+            this.stopRiding();
+            this.arcaneGolem.discard();
+            this.arcaneGolem = null;
+        }
     }
 }

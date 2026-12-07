@@ -2,6 +2,7 @@ package dev.azoolotl.frieren;
 
 import dev.azoolotl.frieren.command.FrierenCommands;
 import dev.azoolotl.frieren.entity.ModEntities;
+import dev.azoolotl.frieren.item.ModItems;
 import net.fabricmc.api.ModInitializer;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
@@ -17,6 +18,7 @@ public final class FrierenMod implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        ModItems.initialize();
         ModEntities.initialize();
         FrierenCommands.register();
         LOGGER.info("Frieren — The Ancient Mage has awakened.");
