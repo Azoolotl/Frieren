@@ -399,7 +399,7 @@ public final class FrierenEntity extends PathfinderMob {
         this.arcaneGolemTicks = 360;
         this.golemLightningCooldown = 30;
         this.golemCooldown = 600;
-        this.startRiding(golem, true);
+        this.startRiding(golem, true, true);
 
         this.drawMagicCircle(server, this.position(), 4.0D, 56);
         server.sendParticles(ParticleTypes.EXPLOSION_EMITTER,
