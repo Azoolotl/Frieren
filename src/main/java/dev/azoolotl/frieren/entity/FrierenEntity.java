@@ -32,7 +32,10 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Server-authoritative boss AI. All damage, spell selection and teleportation
@@ -56,6 +59,13 @@ public final class FrierenEntity extends PathfinderMob {
     private int golemCooldown = 0;
     private int arcaneGolemTicks = 0;
     private int golemLightningCooldown = 0;
+    private int targetSwitchCooldown = 0;
+    private int movementDecisionCooldown = 0;
+    private int targetFocusTicks = 0;
+    private int lastDamageTimestamp = 0;
+    private double diveTargetX;
+    private double diveTargetZ;
+    private final Map<UUID, Double> threatScores = new HashMap<>();
     private IronGolem arcaneGolem;
 
     public FrierenEntity(EntityType<? extends PathfinderMob> entityType, Level level) {
@@ -68,7 +78,7 @@ public final class FrierenEntity extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 5000.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.34D)
+                .add(Attributes.MOVEMENT_SPEED, 0.42D)
                 .add(Attributes.ATTACK_DAMAGE, 22.0D)
                 .add(Attributes.FOLLOW_RANGE, TARGET_RANGE)
                 .add(Attributes.ARMOR, 16.0D)
@@ -94,27 +104,125 @@ public final class FrierenEntity extends PathfinderMob {
         }
 
         this.bossBar.setProgress(Mth.clamp(this.getHealth() / this.getMaxHealth(), 0.0F, 1.0F));
+        this.updateThreatFromDamage();
+        this.updateStrategicTarget(server);
+
         LivingEntity target = this.getTarget();
+        if (this.spellCooldown > 0) this.spellCooldown--;
+        if (this.flightCooldown > 0) this.flightCooldown--;
+        if (this.blackHoleCooldown > 0) this.blackHoleCooldown--;
+        if (this.golemCooldown > 0) this.golemCooldown--;
+
+        this.tickArcaneGolem(server);
         if (target == null || !target.isAlive()) {
+            this.getNavigation().stop();
             return;
         }
 
         this.getLookControl().setLookAt(target, 35.0F, 35.0F);
         int phase = this.getPhase();
-        double distanceSquared = this.distanceToSqr(target);
-
-        if (this.spellCooldown > 0) {
-            this.spellCooldown--;
-        }
-        if (this.flightCooldown > 0) this.flightCooldown--;
-        if (this.blackHoleCooldown > 0) this.blackHoleCooldown--;
-        if (this.golemCooldown > 0) this.golemCooldown--;
-        this.tickArcaneGolem(server);
-        this.tickFlight(server);
+        this.tickStrategicMovement(server, target);
+        this.tickFlight(server, target);
         if (this.spellCooldown <= 0 && this.flightTicks == 0 && !this.diving) {
             this.chooseSpell(server, target, phase);
             this.spellCooldown = phase == 3 ? 42 : phase == 2 ? 48 : 55;
         }
+    }
+
+    private int getPhase()
+    }
+
+    /** Record the players currently putting pressure on Frieren. */
+    private void updateThreatFromDamage() {
+        int timestamp = this.getLastHurtByMobTimestamp();
+        if (timestamp != this.lastDamageTimestamp) {
+            this.lastDamageTimestamp = timestamp;
+            LivingEntity attacker = this.getLastHurtByMob();
+            if (attacker instanceof Player player && player.isAlive()) {
+                this.threatScores.merge(player.getUUID(), 28.0D, Double::sum);
+            }
+        }
+        this.threatScores.replaceAll((uuid, score) -> score * 0.997D);
+        this.threatScores.entrySet().removeIf(entry -> entry.getValue() < 0.35D);
+    }
+
+    /** Re-evaluates the nearby team so she does not tunnel on one opponent. */
+    private void updateStrategicTarget(ServerLevel server) {
+        if (this.targetSwitchCooldown > 0) {
+            this.targetSwitchCooldown--;
+            if (this.getTarget() != null && this.getTarget().isAlive()) this.targetFocusTicks++;
+            return;
+        }
+
+        Player current = this.getTarget() instanceof Player player ? player : null;
+        Player best = server.getEntitiesOfClass(Player.class,
+                        this.getBoundingBox().inflate(TARGET_RANGE),
+                        player -> player.isAlive() && !player.isCreative() && !player.isSpectator())
+                .stream()
+                .max(Comparator.comparingDouble(player -> {
+                    double threat = this.threatScores.getOrDefault(player.getUUID(), 0.0D);
+                    double score = threat * 5.0D
+                            - this.distanceToSqr(player) * 0.05D
+                            - player.getHealth() * 0.7D;
+                    if (player == current && this.targetFocusTicks > 70) score -= 42.0D;
+                    return score;
+                }))
+                .orElse(null);
+
+        if (best != null && best != current) {
+            this.setTarget(best);
+            this.targetFocusTicks = 0;
+        } else if (best != null) {
+            this.targetFocusTicks++;
+        }
+        this.targetSwitchCooldown = 35;
+    }
+
+    /** Retreats from close attackers and circles at mage range when possible. */
+    private void tickStrategicMovement(ServerLevel server, LivingEntity target) {
+        if (this.arcaneGolem != null && this.getVehicle() == this.arcaneGolem) return;
+        if (this.flightTicks > 0 || this.diving) return;
+        if (this.movementDecisionCooldown > 0) {
+            this.movementDecisionCooldown--;
+            return;
+        }
+        this.movementDecisionCooldown = 10;
+
+        Player closest = server.getEntitiesOfClass(Player.class,
+                        this.getBoundingBox().inflate(10.0D),
+                        player -> player.isAlive() && !player.isCreative() && !player.isSpectator())
+                .stream()
+                .min(Comparator.comparingDouble(this::distanceToSqr))
+                .orElse(null);
+
+        if (closest != null && this.distanceToSqr(closest) < 64.0D) {
+            Vec3 away = this.position().subtract(closest.position());
+            away = new Vec3(away.x, 0.0D, away.z);
+            if (away.lengthSqr() < 0.001D) {
+                double angle = this.random.nextDouble() * Math.PI * 2.0D;
+                away = new Vec3(Math.cos(angle), 0.0D, Math.sin(angle));
+            }
+            Vec3 destination = this.position().add(away.normalize().scale(14.0D));
+            this.getNavigation().moveTo(destination.x, this.getY(), destination.z, 1.65D);
+            return;
+        }
+
+        double distanceSquared = this.distanceToSqr(target);
+        if (distanceSquared > 22.0D * 22.0D) {
+            this.getNavigation().moveTo(target, 1.3D);
+            return;
+        }
+
+        Vec3 away = this.position().subtract(target.position());
+        away = new Vec3(away.x, 0.0D, away.z);
+        if (away.lengthSqr() < 0.001D) away = new Vec3(1.0D, 0.0D, 0.0D);
+        away = away.normalize();
+        Vec3 tangent = new Vec3(-away.z, 0.0D, away.x)
+                .scale(this.random.nextBoolean() ? 1.0D : -1.0D);
+        Vec3 direction = tangent.add(away.scale(0.35D)).normalize();
+        double orbitRadius = distanceSquared < 100.0D ? 14.0D : 9.0D;
+        Vec3 destination = target.position().add(direction.scale(orbitRadius));
+        this.getNavigation().moveTo(destination.x, target.getY(), destination.z, 1.15D);
     }
 
     private int getPhase() {
@@ -316,11 +424,12 @@ public final class FrierenEntity extends PathfinderMob {
         }
     }
 
-    /** Five-second levitation followed by a plunging magical impact. */
-    private void tickFlight(ServerLevel server) {
+    /** Fast five-second pursuit flight followed by a target-directed crash dive. */
+    private void tickFlight(ServerLevel server, LivingEntity target) {
         if (this.flightTicks == 0 && !this.diving && this.flightCooldown <= 0 && this.arcaneGolemTicks <= 0) {
             this.flightTicks = 100;
             this.flightCooldown = 300;
+            this.getNavigation().stop();
             this.setNoGravity(true);
             server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
                     SoundSource.HOSTILE, 1.5F, 0.5F);
@@ -328,21 +437,31 @@ public final class FrierenEntity extends PathfinderMob {
         if (this.flightTicks > 0) {
             this.flightTicks--;
             this.setNoGravity(true);
-            this.setDeltaMovement(this.getDeltaMovement().multiply(0.65D, 0.0D, 0.65D).add(0.0D, 0.12D, 0.0D));
+            Vec3 direction = target.position().subtract(this.position());
+            direction = new Vec3(direction.x, 0.0D, direction.z);
+            if (direction.lengthSqr() > 0.001D) direction = direction.normalize();
+            else direction = Vec3.ZERO;
+            this.setDeltaMovement(direction.x * 0.48D, 0.34D, direction.z * 0.48D);
             server.sendParticles(ParticleTypes.END_ROD, this.getX(), this.getY() + 0.8D, this.getZ(),
-                    6, 0.35D, 0.45D, 0.35D, 0.04D);
+                    10, 0.4D, 0.5D, 0.4D, 0.06D);
             if (this.flightTicks == 0) {
                 this.diving = true;
-                this.diveTicks = 50;
+                this.diveTicks = 40;
+                this.diveTargetX = target.getX();
+                this.diveTargetZ = target.getZ();
             }
             return;
         }
         if (this.diving) {
             this.diveTicks--;
             this.setNoGravity(true);
-            this.setDeltaMovement(0.0D, -1.35D, 0.0D);
+            Vec3 aim = new Vec3(this.diveTargetX - this.getX(), 0.0D,
+                    this.diveTargetZ - this.getZ());
+            if (aim.lengthSqr() > 0.001D) aim = aim.normalize();
+            else aim = Vec3.ZERO;
+            this.setDeltaMovement(aim.x * 0.72D, -2.35D, aim.z * 0.72D);
             server.sendParticles(ParticleTypes.FLAME, this.getX(), this.getY(), this.getZ(),
-                    12, 0.35D, 0.25D, 0.35D, 0.02D);
+                    18, 0.35D, 0.35D, 0.35D, 0.03D);
             if (this.onGround() || this.diveTicks <= 0) {
                 this.diving = false;
                 this.setNoGravity(false);
@@ -352,7 +471,7 @@ public final class FrierenEntity extends PathfinderMob {
         }
     }
 
-    private void crashBlast(ServerLevel server) {
+    private void crashBlast(ServerLevel server)    private void crashBlast(ServerLevel server) {
         double radius = this.getPhase() == 3 ? 10.0D : 7.0D;
         this.drawMagicCircle(server, this.position(), radius, 72);
         server.sendParticles(ParticleTypes.EXPLOSION_EMITTER, this.getX(), this.getY(), this.getZ(),
@@ -397,7 +516,7 @@ public final class FrierenEntity extends PathfinderMob {
 
         this.arcaneGolem = golem;
         this.arcaneGolemTicks = 360;
-        this.golemLightningCooldown = 30;
+        this.golemLightningCooldown = 10;
         this.golemCooldown = 600;
         this.startRiding(golem, true, true);
 
@@ -428,44 +547,61 @@ public final class FrierenEntity extends PathfinderMob {
         }
 
         this.arcaneGolemTicks--;
-        if (this.arcaneGolem.getTarget() == null || !this.arcaneGolem.getTarget().isAlive()) {
-            LivingEntity target = this.getTarget();
-            if (target != null && target.isAlive()) {
-                this.arcaneGolem.setTarget(target);
-            }
+        Player aggressor = this.findMostThreateningPlayer(server, 30.0D);
+        if (aggressor == null && this.getTarget() instanceof Player player
+                && player.isAlive() && !player.isCreative() && !player.isSpectator()) {
+            aggressor = player;
         }
+        if (aggressor != null) this.arcaneGolem.setTarget(aggressor);
 
-        if (this.golemLightningCooldown > 0) {
-            this.golemLightningCooldown--;
-        }
+        if (this.golemLightningCooldown > 0) this.golemLightningCooldown--;
         if (this.golemLightningCooldown <= 0) {
-            Player victim = server.getEntitiesOfClass(Player.class,
-                            this.arcaneGolem.getBoundingBox().inflate(32.0D),
-                            player -> player.isAlive() && !player.isCreative() && !player.isSpectator())
-                    .stream()
-                    .min(Comparator.comparingDouble(this.arcaneGolem::distanceToSqr))
-                    .orElse(null);
+            Player victim = aggressor;
+            if (victim == null) {
+                victim = server.getEntitiesOfClass(Player.class,
+                                this.arcaneGolem.getBoundingBox().inflate(30.0D),
+                                player -> player.isAlive() && !player.isCreative() && !player.isSpectator())
+                        .stream()
+                        .min(Comparator.comparingDouble(this.arcaneGolem::distanceToSqr))
+                        .orElse(null);
+            }
 
             if (victim != null) {
+                this.arcaneGolem.setTarget(victim);
                 LightningBolt bolt = EntityType.LIGHTNING_BOLT.create(server, EntitySpawnReason.TRIGGERED);
                 if (bolt != null) {
                     bolt.setPos(victim.getX(), victim.getY(), victim.getZ());
                     bolt.setVisualOnly(true);
                     server.addFreshEntity(bolt);
-                    victim.hurtServer(server, server.damageSources().mobAttack(this), 12.0F);
-                    server.sendParticles(ParticleTypes.ELECTRIC_SPARK,
-                            victim.getX(), victim.getY() + 1.0D, victim.getZ(), 32,
-                            0.45D, 0.9D, 0.45D, 0.18D);
                 }
+                victim.hurtServer(server, server.damageSources().mobAttack(this.arcaneGolem), 9.0F);
+                server.sendParticles(ParticleTypes.ELECTRIC_SPARK,
+                        victim.getX(), victim.getY() + 1.0D, victim.getZ(), 42,
+                        0.5D, 1.0D, 0.5D, 0.2D);
+                server.playSound(null, victim.blockPosition(), SoundEvents.LIGHTNING_BOLT_THUNDER,
+                        SoundSource.HOSTILE, 0.9F, 1.25F);
             }
-            this.golemLightningCooldown = 55;
+            this.golemLightningCooldown = 30;
         }
 
+
+        if (this.arcaneGolemTicks % 12 == 0)
         if (this.arcaneGolemTicks % 12 == 0) {
             server.sendParticles(ParticleTypes.ELECTRIC_SPARK,
                     this.arcaneGolem.getX(), this.arcaneGolem.getY() + 2.0D, this.arcaneGolem.getZ(),
                     10, 0.8D, 1.2D, 0.8D, 0.06D);
         }
+    }
+
+    private Player findMostThreateningPlayer(ServerLevel server, double radius) {
+        return server.getEntitiesOfClass(Player.class, this.getBoundingBox().inflate(radius),
+                        player -> player.isAlive() && !player.isCreative() && !player.isSpectator())
+                .stream()
+                .max(Comparator.comparingDouble(player ->
+                        this.threatScores.getOrDefault(player.getUUID(), 0.0D) * 4.0D
+                                - this.arcaneGolem.distanceToSqr(player) * 0.025D
+                                - player.getHealth() * 0.25D))
+                .orElse(null);
     }
 
     /** Phase III singularity: pulls nearby players toward a dark magical core. */
@@ -479,9 +615,10 @@ public final class FrierenEntity extends PathfinderMob {
                 new AABB(center.x - 12, center.y - 8, center.z - 12,
                         center.x + 12, center.y + 8, center.z + 12),
                 p -> p.isAlive() && !p.isCreative() && !p.isSpectator())) {
-            Vec3 pull = center.subtract(player.position()).normalize().scale(1.15D);
+            Vec3 pull = center.subtract(player.position()).normalize().scale(0.35D);
             player.setDeltaMovement(player.getDeltaMovement().add(pull));
-            player.hurtServer(server, server.damageSources().mobAttack(this), 18.0F);
+            player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 30, 0, false, true));
+            player.hurtServer(server, server.damageSources().mobAttack(this), 6.0F);
         }
         server.playSound(null, target.blockPosition(), SoundEvents.WITHER_SPAWN,
                 SoundSource.HOSTILE, 1.7F, 0.7F);
