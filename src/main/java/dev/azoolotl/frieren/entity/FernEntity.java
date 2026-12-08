@@ -14,6 +14,7 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -65,6 +66,11 @@ public final class FernEntity extends PathfinderMob {
 
     public void setCompanionMode(boolean value) {
         this.companionMode = value;
+    }
+
+    @Override
+    public boolean isAlliedTo(Entity entity) {
+        return super.isAlliedTo(entity) || entity instanceof FrierenEntity;
     }
 
     @Override
@@ -319,7 +325,7 @@ public final class FernEntity extends PathfinderMob {
     @Override
     public void startSeenByPlayer(ServerPlayer player) {
         super.startSeenByPlayer(player);
-        if (!this.companionMode) this.bossBar.addPlayer(player);
+        this.bossBar.addPlayer(player);
     }
 
     @Override
