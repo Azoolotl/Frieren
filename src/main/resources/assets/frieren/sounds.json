@@ -1,0 +1,10 @@
+{
+  "zoltraak": {"sounds": [{"name": "frieren:zoltraak", "stream": false}]},
+  "blackhole": {"sounds": [{"name": "frieren:blackhole", "stream": false}]},
+  "golem_summon": {"sounds": [{"name": "frieren:golem_summon", "stream": false}]},
+  "magical_pull_explosion": {"sounds": [{"name": "frieren:magical_pull_explosion", "stream": false}]},
+  "magic_hit_1": {"sounds": [{"name": "frieren:magic_hit_1", "stream": false}]},
+  "magic_hit_2": {"sounds": [{"name": "frieren:magic_hit_2", "stream": false}]},
+  "magic_hit_3": {"sounds": [{"name": "frieren:magic_hit_3", "stream": false}]},
+  "magic_hit_4": {"sounds": [{"name": "frieren:magic_hit_4", "stream": false}]}
+}
