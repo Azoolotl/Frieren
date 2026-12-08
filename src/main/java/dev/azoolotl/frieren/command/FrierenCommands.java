@@ -27,7 +27,7 @@ public final class FrierenCommands {
                 .then(Commands.literal("spawn").executes(context -> spawnFrieren(context.getSource())))
                 .then(Commands.literal("duo").executes(context -> {
                     int spawned = spawnFrieren(context.getSource());
-                    spawned += spawnFern(context.getSource(), false, 1.7D, 0.0D);
+                    spawned += spawnFern(context.getSource(), true, 1.7D, 0.0D);
                     context.getSource().sendSuccess(() -> Component.literal(
                             "Frieren and Fern have entered the battlefield together."), true);
                     return spawned;
