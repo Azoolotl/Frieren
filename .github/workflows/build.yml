@@ -36,6 +36,8 @@ jobs:
               display.setdefault(view, {})['scale'] = [0.88, 0.88, 0.88]
           model_path.write_text(json.dumps(model, separators=(',', ':')))
           PY
+      - name: Generate valid staff texture atlas
+        run: python3 tools/generate_staff_texture.py
       - name: Build remapped mod JAR
         run: gradle build --no-daemon
       - name: Upload mod JAR
