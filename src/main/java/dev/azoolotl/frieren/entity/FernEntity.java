@@ -14,7 +14,6 @@ import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
@@ -69,11 +68,6 @@ public final class FernEntity extends PathfinderMob {
     }
 
     @Override
-    public boolean isAlliedTo(Entity entity) {
-        return super.isAlliedTo(entity) || entity instanceof FrierenEntity;
-    }
-
-    @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(0, new FloatGoal(this));
         this.goalSelector.addGoal(1, new LookAtPlayerGoal(this, Player.class, 56.0F));
@@ -119,7 +113,7 @@ public final class FernEntity extends PathfinderMob {
         return ratio <= 0.30F ? 3 : ratio <= 0.65F ? 2 : 1;
     }
 
-    private FernEntity findFrieren(ServerLevel server) {
+    private FrierenEntity findFrieren(ServerLevel server) {
         return server.getEntitiesOfClass(FrierenEntity.class, this.getBoundingBox().inflate(TARGET_RANGE),
                 entity -> entity.isAlive()).stream()
                 .min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
