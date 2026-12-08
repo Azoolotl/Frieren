@@ -1,1 +1,6 @@
-{"item.frieren.red_crescent_staff":"Red Crescent Staff"}
+{
+  "item.frieren.red_crescent_staff": "Red Crescent Staff",
+  "item.frieren.purple_mage_staff": "Fern's Purple Mage Staff",
+  "entity.frieren.frieren": "Frieren — The Ancient Mage",
+  "entity.frieren.fern": "Fern — The First-Class Mage"
+}
