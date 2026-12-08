@@ -29,6 +29,11 @@ jobs:
           model_path = source.with_suffix('')
           model = json.loads(gzip.decompress(source.read_bytes()))
           model.setdefault('textures', {})['layer0'] = model['textures']['staff']
+          display = model.setdefault('display', {})
+          for view in ('thirdperson_righthand', 'thirdperson_lefthand'):
+              display.setdefault(view, {})['scale'] = [1.05, 1.05, 1.05]
+          for view in ('firstperson_righthand', 'firstperson_lefthand'):
+              display.setdefault(view, {})['scale'] = [0.88, 0.88, 0.88]
           model_path.write_text(json.dumps(model, separators=(',', ':')))
           PY
       - name: Build remapped mod JAR
