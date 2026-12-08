@@ -1,6 +1,7 @@
 package dev.azoolotl.frieren.entity;
 
 import dev.azoolotl.frieren.item.ModItems;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerBossEvent;
@@ -33,8 +34,10 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -61,6 +64,7 @@ public final class FrierenEntity extends PathfinderMob {
     private int golemLightningCooldown = 0;
     private int targetSwitchCooldown = 0;
     private int movementDecisionCooldown = 0;
+    private int jumpCooldown = 35;
     private int targetFocusTicks = 0;
     private int lastDamageTimestamp = 0;
     private double diveTargetX;
@@ -78,7 +82,7 @@ public final class FrierenEntity extends PathfinderMob {
     public static AttributeSupplier.Builder createAttributes() {
         return PathfinderMob.createMobAttributes()
                 .add(Attributes.MAX_HEALTH, 5000.0D)
-                .add(Attributes.MOVEMENT_SPEED, 0.42D)
+                .add(Attributes.MOVEMENT_SPEED, 0.20D)
                 .add(Attributes.ATTACK_DAMAGE, 22.0D)
                 .add(Attributes.FOLLOW_RANGE, TARGET_RANGE)
                 .add(Attributes.ARMOR, 16.0D)
@@ -122,6 +126,7 @@ public final class FrierenEntity extends PathfinderMob {
         this.getLookControl().setLookAt(target, 35.0F, 35.0F);
         int phase = this.getPhase();
         this.tickStrategicMovement(server, target);
+        this.tickJumping(target);
         this.tickFlight(server, target);
         if (this.spellCooldown <= 0 && this.flightTicks == 0 && !this.diving) {
             this.chooseSpell(server, target, phase);
@@ -201,13 +206,13 @@ public final class FrierenEntity extends PathfinderMob {
                 away = new Vec3(Math.cos(angle), 0.0D, Math.sin(angle));
             }
             Vec3 destination = this.position().add(away.normalize().scale(14.0D));
-            this.getNavigation().moveTo(destination.x, this.getY(), destination.z, 1.65D);
+            this.getNavigation().moveTo(destination.x, this.getY(), destination.z, 1.15D);
             return;
         }
 
         double distanceSquared = this.distanceToSqr(target);
         if (distanceSquared > 22.0D * 22.0D) {
-            this.getNavigation().moveTo(target, 1.3D);
+            this.getNavigation().moveTo(target, 1.0D);
             return;
         }
 
@@ -220,7 +225,22 @@ public final class FrierenEntity extends PathfinderMob {
         Vec3 direction = tangent.add(away.scale(0.35D)).normalize();
         double orbitRadius = distanceSquared < 100.0D ? 14.0D : 9.0D;
         Vec3 destination = target.position().add(direction.scale(orbitRadius));
-        this.getNavigation().moveTo(destination.x, target.getY(), destination.z, 1.15D);
+        this.getNavigation().moveTo(destination.x, target.getY(), destination.z, 0.95D);
+    }
+
+    /** Short, irregular hops while repositioning keep her mobile without bunny-hopping. */
+    private void tickJumping(LivingEntity target) {
+        if (this.jumpCooldown > 0) {
+            this.jumpCooldown--;
+            return;
+        }
+        if (this.onGround() && !this.isInWaterOrBubble()
+                && this.distanceToSqr(target) > 9.0D && this.random.nextFloat() < 0.45F) {
+            this.getJumpControl().jump();
+            Vec3 velocity = this.getDeltaMovement();
+            this.setDeltaMovement(velocity.x, Math.max(velocity.y, 0.42D), velocity.z);
+        }
+        this.jumpCooldown = 38 + this.random.nextInt(30);
     }
 
     private int getPhase() {
@@ -252,18 +272,48 @@ public final class FrierenEntity extends PathfinderMob {
         }
     }
 
-    /** Standard Zoltraak: a fast, direct magical beam. */
+    /** Wide Zoltraak beam that drills through blocks and pierces every living target in its path. */
     private void castZoltraak(ServerLevel server, LivingEntity target, int phase) {
         Vec3 start = this.getEyePosition();
-        Vec3 end = target.getEyePosition();
-        this.drawBeam(server, start, end, 0.0D);
+        Vec3 direction = target.getEyePosition().subtract(start);
+        if (direction.lengthSqr() < 0.001D) return;
+        direction = direction.normalize();
 
-        float damage = phase == 3 ? 30.0F : phase == 2 ? 24.0F : 18.0F;
-        target.hurtServer(server, server.damageSources().mobAttack(this), damage);
-        server.sendParticles(ParticleTypes.END_ROD, end.x, end.y, end.z, 12,
-                0.16D, 0.16D, 0.16D, 0.035D);
+        double range = Math.max(22.0D, Math.min(48.0D, this.distanceTo(target) + 14.0D));
+        float damage = phase == 3 ? 34.0F : phase == 2 ? 29.0F : 24.0F;
+        Set<UUID> hitEntities = new HashSet<>();
+        BlockPos lastBlock = null;
+
+        for (double step = 0.0D; step <= range; step += 0.28D) {
+            Vec3 point = start.add(direction.scale(step));
+            BlockPos blockPos = BlockPos.containing(point);
+            if (!blockPos.equals(lastBlock)) {
+                lastBlock = blockPos;
+                var state = server.getBlockState(blockPos);
+                if (!state.isAir() && server.getBlockEntity(blockPos) == null
+                        && state.getDestroySpeed(server, blockPos) >= 0.0F) {
+                    server.destroyBlock(blockPos, true, this);
+                }
+            }
+
+            server.sendParticles(ParticleTypes.END_ROD, point.x, point.y, point.z,
+                    3, 0.13D, 0.13D, 0.13D, 0.01D);
+            server.sendParticles(ParticleTypes.WITCH, point.x, point.y, point.z,
+                    1, 0.09D, 0.09D, 0.09D, 0.015D);
+
+            AABB hitBox = AABB.ofSize(point, 1.15D, 1.15D, 1.15D);
+            for (LivingEntity victim : server.getEntitiesOfClass(LivingEntity.class, hitBox,
+                    entity -> entity != this && entity != this.arcaneGolem
+                            && entity.isAlive() && !entity.isAlliedTo(this))) {
+                if (!hitEntities.add(victim.getUUID())) continue;
+                victim.hurtServer(server, server.damageSources().mobAttack(this), damage);
+                victim.setDeltaMovement(victim.getDeltaMovement()
+                        .add(direction.scale(1.25D)).add(0.0D, 0.16D, 0.0D));
+            }
+        }
+
         server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
-                SoundSource.HOSTILE, 1.4F, 0.72F);
+                SoundSource.HOSTILE, 1.65F, 0.62F);
     }
 
     /** Three closely spaced beams; visual lanes converge on the target. */
