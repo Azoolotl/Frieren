@@ -8,5 +8,6 @@ public final class FrierenClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         EntityRenderers.register(ModEntities.FRIEREN, FrierenRenderer::new);
+        EntityRenderers.register(ModEntities.FERN, FernRenderer::new);
     }
 }

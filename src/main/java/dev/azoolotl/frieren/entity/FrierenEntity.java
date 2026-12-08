@@ -257,7 +257,8 @@ public final class FrierenEntity extends PathfinderMob {
             this.blackHoleCooldown = 260;
             return;
         }
-        int roll = this.random.nextInt(phase == 3 ? 7 : 6);
+        int spellCount = phase == 3 ? 12 : phase == 2 ? 11 : 9;
+        int roll = this.random.nextInt(spellCount);
 
         switch (roll) {
             case 0 -> this.castZoltraak(server, target, phase);
@@ -269,7 +270,12 @@ public final class FrierenEntity extends PathfinderMob {
                 if (this.golemCooldown <= 0) this.castArcaneGolem(server, target);
                 else this.castDestructiveMagic(server, target, phase);
             }
-            default -> this.castUnsealedMana(server, target);
+            case 6 -> this.castVollzanbel(server, target, phase);
+            case 7 -> this.castJudradjim(server, phase);
+            case 8 -> this.castJilwer(server);
+            case 9 -> this.castMeteorRain(server, phase);
+            case 10 -> this.castGravityMagic(server, target, phase);
+            default -> this.castAncientMagic(server, target, phase);
         }
     }
 
@@ -461,6 +467,127 @@ public final class FrierenEntity extends PathfinderMob {
                 SoundSource.HOSTILE, 2.0F, 1.0F);
         server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
                 SoundSource.HOSTILE, 1.8F, 0.45F);
+    }
+
+
+    /** Vollzanbel: a wide magical fire blast that punishes clustered opponents. */
+    private void castVollzanbel(ServerLevel server, LivingEntity target, int phase) {
+        Vec3 center = target.position();
+        double radius = phase == 3 ? 9.0D : 7.0D;
+        this.drawMagicCircle(server, center, radius, 64);
+        server.sendParticles(ParticleTypes.FLAME, center.x, center.y + 0.4D, center.z,
+                150, radius * 0.48D, 0.8D, radius * 0.48D, 0.12D);
+        server.sendParticles(ParticleTypes.LAVA, center.x, center.y + 0.3D, center.z,
+                24, radius * 0.28D, 0.4D, radius * 0.28D, 0.02D);
+        for (Player player : server.getEntitiesOfClass(Player.class, target.getBoundingBox().inflate(radius),
+                p -> p.isAlive() && !p.isCreative() && !p.isSpectator())) {
+            player.hurtServer(server, server.damageSources().mobAttack(this),
+                    phase == 3 ? 34.0F : phase == 2 ? 29.0F : 24.0F);
+            player.setRemainingFireTicks(100);
+            Vec3 push = player.position().subtract(center).multiply(1.0D, 0.0D, 1.0D);
+            if (push.lengthSqr() > 0.001D) {
+                player.setDeltaMovement(player.getDeltaMovement().add(push.normalize().scale(0.42D)));
+            }
+        }
+        server.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y + 0.2D, center.z,
+                1, 0.0D, 0.0D, 0.0D, 0.0D);
+        server.playSound(null, target.blockPosition(), ModSounds.VOLLZANBEL, SoundSource.HOSTILE, 1.8F, 1.0F);
+    }
+
+    /** Judradjim: several precise bolts split across nearby combatants. */
+    private void castJudradjim(ServerLevel server, int phase) {
+        List<Player> victims = server.getEntitiesOfClass(Player.class, this.getBoundingBox().inflate(40.0D),
+                p -> p.isAlive() && !p.isCreative() && !p.isSpectator()).stream()
+                .sorted(Comparator.comparingDouble(this::distanceToSqr)).limit(5).toList();
+        if (victims.isEmpty()) return;
+        for (Player victim : victims) {
+            Vec3 start = this.getEyePosition();
+            Vec3 end = victim.getEyePosition();
+            this.drawBeam(server, start, end, 0.0D);
+            server.sendParticles(ParticleTypes.WITCH, end.x, end.y, end.z,
+                    18, 0.18D, 0.18D, 0.18D, 0.08D);
+            victim.hurtServer(server, server.damageSources().mobAttack(this),
+                    phase == 3 ? 22.0F : phase == 2 ? 19.0F : 16.0F);
+            victim.setDeltaMovement(victim.getDeltaMovement().add(end.subtract(start).normalize().scale(0.28D)));
+        }
+        server.playSound(null, this.blockPosition(), ModSounds.JUDRADJIM, SoundSource.HOSTILE, 1.65F, 1.0F);
+    }
+
+    /** Jilwer: a quick evasive burst away from the nearest nearby player. */
+    private void castJilwer(ServerLevel server) {
+        Player closest = server.getEntitiesOfClass(Player.class, this.getBoundingBox().inflate(14.0D),
+                p -> p.isAlive() && !p.isCreative() && !p.isSpectator()).stream()
+                .min(Comparator.comparingDouble(this::distanceToSqr)).orElse(null);
+        if (closest == null) return;
+        Vec3 away = this.position().subtract(closest.position()).multiply(1.0D, 0.0D, 1.0D);
+        if (away.lengthSqr() < 0.001D) away = new Vec3(1.0D, 0.0D, 0.0D);
+        away = away.normalize();
+        this.setDeltaMovement(away.x * 1.35D, 0.26D, away.z * 1.35D);
+        server.sendParticles(ParticleTypes.PORTAL, this.getX(), this.getY() + 0.9D, this.getZ(),
+                42, 0.55D, 0.8D, 0.55D, 0.18D);
+        server.playSound(null, this.blockPosition(), ModSounds.JILWER, SoundSource.HOSTILE, 1.4F, 1.0F);
+    }
+
+    /** Meteor Rain: impacts are distributed around several combatants. */
+    private void castMeteorRain(ServerLevel server, int phase) {
+        List<Player> victims = server.getEntitiesOfClass(Player.class, this.getBoundingBox().inflate(42.0D),
+                p -> p.isAlive() && !p.isCreative() && !p.isSpectator()).stream()
+                .sorted(Comparator.comparingDouble(this::distanceToSqr)).limit(4).toList();
+        for (Player player : victims) {
+            double x = player.getX() + (this.random.nextDouble() - 0.5D) * 3.5D;
+            double z = player.getZ() + (this.random.nextDouble() - 0.5D) * 3.5D;
+            server.sendParticles(ParticleTypes.FLAME, x, player.getY() + 9.0D, z,
+                    24, 0.3D, 0.2D, 0.3D, 0.08D);
+            server.sendParticles(ParticleTypes.FLAME, x, player.getY() + 0.5D, z,
+                    45, 0.65D, 0.35D, 0.65D, 0.12D);
+            server.sendParticles(ParticleTypes.EXPLOSION, x, player.getY() + 0.3D, z,
+                    2, 0.25D, 0.15D, 0.25D, 0.0D);
+            if (player.distanceToSqr(x, player.getY(), z) <= 2.8D * 2.8D) {
+                player.hurtServer(server, server.damageSources().mobAttack(this),
+                        phase == 3 ? 27.0F : 22.0F);
+                player.knockback(0.9D, x - player.getX(), z - player.getZ());
+            }
+        }
+        server.playSound(null, this.blockPosition(), ModSounds.METEOR_RAIN, SoundSource.HOSTILE, 1.9F, 1.0F);
+    }
+
+    /** Gravity Magic: sustained pull and mild slow; it is not an instant-kill effect. */
+    private void castGravityMagic(ServerLevel server, LivingEntity target, int phase) {
+        Vec3 center = target.position().add(0.0D, 0.9D, 0.0D);
+        double radius = phase == 3 ? 13.0D : 10.0D;
+        this.drawMagicCircle(server, center, radius, 72);
+        server.sendParticles(ParticleTypes.PORTAL, center.x, center.y, center.z,
+                150, 1.1D, 1.3D, 1.1D, 0.22D);
+        for (Player player : server.getEntitiesOfClass(Player.class,
+                new AABB(center.x - radius, center.y - 7.0D, center.z - radius,
+                        center.x + radius, center.y + 7.0D, center.z + radius),
+                p -> p.isAlive() && !p.isCreative() && !p.isSpectator())) {
+            Vec3 pull = center.subtract(player.position()).normalize().scale(0.32D);
+            player.setDeltaMovement(player.getDeltaMovement().add(pull));
+            player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 50, 0, false, true));
+            player.hurtServer(server, server.damageSources().mobAttack(this), 12.0F);
+        }
+        server.playSound(null, target.blockPosition(), ModSounds.GRAVITY_MAGIC, SoundSource.HOSTILE, 1.75F, 0.9F);
+    }
+
+    /** Ancient Magic: a high-tier, multi-ring pulse with strong outward knockback. */
+    private void castAncientMagic(ServerLevel server, LivingEntity target, int phase) {
+        Vec3 center = target.position();
+        for (int ring = 1; ring <= 5; ring++) this.drawMagicCircle(server, center, ring * 2.4D, 72);
+        server.sendParticles(ParticleTypes.END_ROD, center.x, center.y + 1.0D, center.z,
+                130, 2.8D, 1.5D, 2.8D, 0.1D);
+        server.sendParticles(ParticleTypes.EXPLOSION_EMITTER, center.x, center.y + 0.3D, center.z,
+                2, 0.0D, 0.0D, 0.0D, 0.0D);
+        for (Player player : server.getEntitiesOfClass(Player.class, target.getBoundingBox().inflate(12.0D),
+                p -> p.isAlive() && !p.isCreative() && !p.isSpectator())) {
+            player.hurtServer(server, server.damageSources().mobAttack(this), phase == 3 ? 38.0F : 31.0F);
+            Vec3 outward = player.position().subtract(center).multiply(1.0D, 0.0D, 1.0D);
+            if (outward.lengthSqr() > 0.001D) {
+                player.setDeltaMovement(player.getDeltaMovement()
+                        .add(outward.normalize().scale(1.35D)).add(0.0D, 0.48D, 0.0D));
+            }
+        }
+        server.playSound(null, target.blockPosition(), ModSounds.ANCIENT_MAGIC, SoundSource.HOSTILE, 2.0F, 0.85F);
     }
 
     private void drawMagicCircle(ServerLevel server, Vec3 center, double radius, int points) {

@@ -17,6 +17,20 @@ public final class ModSounds {
     public static final SoundEvent MAGIC_HIT_3 = register("magic_hit_3");
     public static final SoundEvent MAGIC_HIT_4 = register("magic_hit_4");
 
+    public static final SoundEvent VOLLZANBEL = register("vollzanbel");
+    public static final SoundEvent JUDRADJIM = register("judradjim");
+    public static final SoundEvent JILWER = register("jilwer");
+    public static final SoundEvent METEOR_RAIN = register("meteor_rain");
+    public static final SoundEvent GRAVITY_MAGIC = register("gravity_magic");
+    public static final SoundEvent ANCIENT_MAGIC = register("ancient_magic");
+
+    public static final SoundEvent FERN_RAPID_ZOLTRAAK = register("fern_rapid_zoltraak");
+    public static final SoundEvent FERN_ZOLTRAAK_RAIN = register("fern_zoltraak_rain");
+    public static final SoundEvent FERN_BARRIER = register("fern_barrier");
+    public static final SoundEvent FERN_MANA_STEP = register("fern_mana_step");
+    public static final SoundEvent FERN_POINT_BLANK = register("fern_point_blank");
+    public static final SoundEvent FERN_TARGET_LOCK = register("fern_target_lock");
+
     private static SoundEvent register(String path) {
         Identifier id = FrierenMod.id(path);
         return Registry.register(BuiltInRegistries.SOUND_EVENT, id, SoundEvent.createVariableRangeEvent(id));

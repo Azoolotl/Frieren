@@ -17,6 +17,15 @@ public final class ModItems {
             new Item(new Item.Properties().setId(RED_CRESCENT_STAFF_KEY).stacksTo(1))
     );
 
+    private static final ResourceKey<Item> PURPLE_MAGE_STAFF_KEY =
+            ResourceKey.create(Registries.ITEM, FrierenMod.id("purple_mage_staff"));
+
+    public static final Item PURPLE_MAGE_STAFF = Registry.register(
+            BuiltInRegistries.ITEM,
+            PURPLE_MAGE_STAFF_KEY,
+            new Item(new Item.Properties().setId(PURPLE_MAGE_STAFF_KEY).stacksTo(1))
+    );
+
     private ModItems() {
     }
 

@@ -25,12 +25,7 @@ public final class FrierenRenderer extends HumanoidMobRenderer<
 
     private static HumanoidModel<HumanoidRenderState> createSlimModel(EntityRendererProvider.Context context) {
         HumanoidModel<HumanoidRenderState> model =
-                new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER));
-        model.body.xScale = 0.82F;
-        model.rightArm.xScale = 0.84F;
-        model.leftArm.xScale = 0.84F;
-        model.rightLeg.xScale = 0.91F;
-        model.leftLeg.xScale = 0.91F;
+                new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER_SLIM));
         return model;
     }
 
