@@ -1,6 +1,7 @@
 package dev.azoolotl.frieren.entity;
 
 import dev.azoolotl.frieren.item.ModItems;
+import dev.azoolotl.frieren.sound.ModSounds;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.network.chat.Component;
@@ -312,8 +313,8 @@ public final class FrierenEntity extends PathfinderMob {
             }
         }
 
-        server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
-                SoundSource.HOSTILE, 1.65F, 0.62F);
+        server.playSound(null, this.blockPosition(), ModSounds.ZOLTRAAK,
+                SoundSource.HOSTILE, 1.8F, 1.0F);
     }
 
     /** Three closely spaced beams; visual lanes converge on the target. */
@@ -376,8 +377,8 @@ public final class FrierenEntity extends PathfinderMob {
             victim.knockback(1.35D, -dx, -dz);
         }
 
-        server.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(),
-                SoundSource.HOSTILE, 1.55F, 0.78F);
+        server.playSound(null, target.blockPosition(), ModSounds.MAGIC_HIT_2,
+                SoundSource.HOSTILE, 1.55F, 1.0F);
     }
 
     /** A binding spell that briefly slows and weakens nearby players. */
@@ -399,8 +400,8 @@ public final class FrierenEntity extends PathfinderMob {
                     phase == 3 ? 16.0F : 10.0F);
         }
 
-        server.playSound(null, target.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
-                SoundSource.HOSTILE, 1.25F, 0.55F);
+        server.playSound(null, target.blockPosition(), ModSounds.MAGIC_HIT_1,
+                SoundSource.HOSTILE, 1.25F, 1.0F);
     }
 
     /** A stronger barrier that lets Frieren recover during longer fights. */
@@ -456,8 +457,8 @@ public final class FrierenEntity extends PathfinderMob {
             victim.knockback(2.0D, -dx, -dz);
         }
 
-        server.playSound(null, target.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(),
-                SoundSource.HOSTILE, 2.0F, 0.55F);
+        server.playSound(null, target.blockPosition(), ModSounds.MAGIC_HIT_3,
+                SoundSource.HOSTILE, 2.0F, 1.0F);
         server.playSound(null, this.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
                 SoundSource.HOSTILE, 1.8F, 0.45F);
     }
@@ -534,8 +535,8 @@ public final class FrierenEntity extends PathfinderMob {
                     this.getPhase() == 3 ? 45.0F : 32.0F);
             player.knockback(1.8D, this.getX() - player.getX(), this.getZ() - player.getZ());
         }
-        server.playSound(null, this.blockPosition(), SoundEvents.GENERIC_EXPLODE.value(),
-                SoundSource.HOSTILE, 2.0F, 0.65F);
+        server.playSound(null, this.blockPosition(), ModSounds.MAGIC_HIT_4,
+                SoundSource.HOSTILE, 2.0F, 1.0F);
     }
 
 
@@ -577,8 +578,8 @@ public final class FrierenEntity extends PathfinderMob {
         server.sendParticles(ParticleTypes.ELECTRIC_SPARK,
                 golem.getX(), golem.getY() + 2.0D, golem.getZ(), 70,
                 1.0D, 1.5D, 1.0D, 0.18D);
-        server.playSound(null, golem.blockPosition(), SoundEvents.EVOKER_CAST_SPELL,
-                SoundSource.HOSTILE, 1.8F, 0.45F);
+        server.playSound(null, golem.blockPosition(), ModSounds.GOLEM_SUMMON,
+                SoundSource.HOSTILE, 1.8F, 1.0F);
     }
 
     private void tickArcaneGolem(ServerLevel server) {
@@ -664,8 +665,10 @@ public final class FrierenEntity extends PathfinderMob {
             player.addEffect(new MobEffectInstance(MobEffects.SLOWNESS, 30, 0, false, true));
             player.hurtServer(server, server.damageSources().mobAttack(this), 6.0F);
         }
-        server.playSound(null, target.blockPosition(), SoundEvents.WITHER_SPAWN,
-                SoundSource.HOSTILE, 1.7F, 0.7F);
+        server.playSound(null, target.blockPosition(), ModSounds.BLACKHOLE,
+                SoundSource.HOSTILE, 1.7F, 1.0F);
+        server.playSound(null, target.blockPosition(), ModSounds.MAGICAL_PULL_EXPLOSION,
+                SoundSource.HOSTILE, 1.4F, 1.0F);
     }
 
     @Override
