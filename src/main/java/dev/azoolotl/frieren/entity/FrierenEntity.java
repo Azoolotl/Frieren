@@ -310,7 +310,7 @@ public final class FrierenEntity extends PathfinderMob {
 
             AABB hitBox = AABB.ofSize(point, 1.15D, 1.15D, 1.15D);
             for (LivingEntity victim : server.getEntitiesOfClass(LivingEntity.class, hitBox,
-                    entity -> entity != this && entity != this.arcaneGolem
+                    entity -> entity != this && entity != this.arcaneGolem && !(entity instanceof FernEntity)
                             && entity.isAlive() && !entity.isAlliedTo(this))) {
                 if (!hitEntities.add(victim.getUUID())) continue;
                 victim.hurtServer(server, server.damageSources().mobAttack(this), damage);
