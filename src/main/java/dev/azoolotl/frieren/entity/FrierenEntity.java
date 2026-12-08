@@ -235,7 +235,7 @@ public final class FrierenEntity extends PathfinderMob {
             this.jumpCooldown--;
             return;
         }
-        if (this.onGround() && !this.isInWaterOrBubble()
+        if (this.onGround() && !this.isInWater()
                 && this.distanceToSqr(target) > 9.0D && this.random.nextFloat() < 0.45F) {
             this.getJumpControl().jump();
             Vec3 velocity = this.getDeltaMovement();
