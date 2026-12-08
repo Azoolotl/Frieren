@@ -19,8 +19,19 @@ public final class FrierenRenderer extends HumanoidMobRenderer<
     private static final Identifier TEXTURE = FrierenMod.id("textures/entity/frieren.png");
 
     public FrierenRenderer(EntityRendererProvider.Context context) {
-        super(context, new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER)), 0.38F);
+        super(context, createSlimModel(context), 0.38F);
         this.addLayer(new ItemInHandLayer<>(this));
+    }
+
+    private static HumanoidModel<HumanoidRenderState> createSlimModel(EntityRendererProvider.Context context) {
+        HumanoidModel<HumanoidRenderState> model =
+                new HumanoidModel<>(context.bakeLayer(ModelLayers.PLAYER));
+        model.body.xScale = 0.82F;
+        model.rightArm.xScale = 0.84F;
+        model.leftArm.xScale = 0.84F;
+        model.rightLeg.xScale = 0.91F;
+        model.leftLeg.xScale = 0.91F;
+        return model;
     }
 
     @Override
